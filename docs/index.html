@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Balón de Oro en vivo</title>
+<meta name="claude:search" content="Ranking interactivo tipo Balón de Oro. Muestra el top 30 de jugadores calculado a partir de ratings por partido, con sliders para cambiar el peso de cada competición, fase, rival y línea base. Incluye ficha de jugador con evolución partido a partido y carga del JSON exportado por el backend. Datos de ejemplo sintéticos.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#faf8f3;--sf:#fff;--tx:#1d1b16;--mt:#6d685c;--bd:#e3dfd3;--ac:#b8860b;--ac2:#e9c46a}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#16150f;--sf:#201e16;--tx:#f1ede0;--mt:#a39d8b;--bd:#37342a;--ac:#e9c46a;--ac2:#b8860b}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#16150f;--sf:#201e16;--tx:#f1ede0;--mt:#a39d8b;--bd:#37342a;--ac:#e9c46a;--ac2:#b8860b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:20px 16px 8px;max-width:1100px;margin:auto}
+h1{margin:0;font-size:24px}h1 span{color:var(--ac)}
+.sub{color:var(--mt);font-size:13px;margin-top:2px}
+.wrap{max-width:1100px;margin:auto;padding:8px 16px 32px;display:grid;grid-template-columns:270px 1fr;gap:16px}
+@media(max-width:800px){.wrap{grid-template-columns:1fr}}
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:14px}
+.card h2{font-size:14px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.05em;color:var(--mt)}
+.sl{margin:10px 0}.sl label{display:flex;justify-content:space-between;font-size:13px}
+.sl b{font-variant-numeric:tabular-nums;color:var(--ac)}
+input[type=range]{width:100%;accent-color:var(--ac)}
+button,.btn{background:var(--sf);color:var(--tx);border:1px solid var(--bd);border-radius:8px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer}
+button:hover,.btn:hover{border-color:var(--ac)}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{font-size:12px;color:var(--mt);text-align:right;font-weight:500;padding:4px 6px}
+td{padding:7px 6px;border-top:1px solid var(--bd);text-align:right;white-space:nowrap}
+th:nth-child(-n+3),td:nth-child(-n+3){text-align:left}
+tr.r{cursor:pointer}tr.r:hover{background:color-mix(in srgb,var(--ac2) 18%,transparent)}
+tr.sel{background:color-mix(in srgb,var(--ac2) 28%,transparent)}
+.bar{display:inline-block;height:8px;border-radius:4px;background:var(--ac);vertical-align:middle;margin-right:6px}
+.pos{font-weight:700;color:var(--ac);width:28px}
+.det{margin-top:16px}
+.det h3{margin:0 0 4px}.kp{display:flex;gap:18px;flex-wrap:wrap;margin:8px 0;font-size:13px;color:var(--mt)}
+.kp b{display:block;font-size:18px;color:var(--tx)}
+svg{width:100%;height:150px;display:block}
+.ml{font-size:12px;color:var(--mt);margin-top:6px;max-height:170px;overflow:auto}
+.ml div{display:flex;justify-content:space-between;border-top:1px solid var(--bd);padding:3px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+</style>
+</head>
+<body>
+<header>
+<h1>Balón de Oro <span>en vivo</span></h1>
+<div class="sub" id="src">Datos de ejemplo (sintéticos). Carga el JSON de <code>main.py rank --json</code> para ver datos reales.</div>
+</header>
+<div class="wrap">
+<aside class="card">
+<h2>Pesos del modelo</h2>
+<div id="ctl"></div>
+<div class="row">
+<button id="rs">Restablecer</button>
+<label class="btn">Cargar JSON<input id="f" type="file" accept=".json" hidden></label>
+</div>
+</aside>
+<main>
+<div class="card tw"><h2>Top 30</h2>
+<table><thead><tr><th>#</th><th>Jugador</th><th>Equipo</th><th>PJ</th><th>Min</th><th>Rating</th><th>Puntos</th></tr></thead><tbody id="tb"></tbody></table></div>
+<div class="card det" id="det" hidden></div>
+</main>
+</div>
+<script>
+const NAMES={1:"Mundial",4:"Eurocopa",9:"Copa América",5:"Nations League",2:"Champions League",3:"Europa League",848:"Conference League",39:"Premier League",140:"La Liga",135:"Serie A",78:"Bundesliga",61:"Ligue 1",45:"FA Cup",143:"Copa del Rey",137:"Coppa Italia",81:"DFB Pokal",66:"Coupe de France",94:"Primeira Liga",128:"Liga Argentina",71:"Brasileirão",307:"Saudi Pro League",253:"MLS"};
+const DEF={1:1.5,4:1.3,9:1.3,5:.8,2:1.4,3:.9,848:.8,39:1,140:1,135:1,78:1,61:1,45:.7,143:.7,137:.7,81:.7,66:.7,94:.8,128:.7,71:.7,307:.6,253:.6};
+let DATA=[],P={},sel=null;
+const defaults=()=>({base:6.5,minTot:900,ks:1,kr:1,comp:{...DEF}});
+
+function demo(){
+  let s=7;const rnd=()=>(s=(s*16807)%2147483647)/2147483647;
+  const T=[...Array(12)].map((_,i)=>({id:i,q:(rnd()-.4)*.6}));
+  const P_=[];
+  T.forEach(t=>{for(let j=0;j<14;j++)P_.push({player_id:t.id*100+j,name:`Jugador ${t.id+1}-${j+1}`,team:`Equipo ${t.id+1}`,sk:(rnd()-.4),q:t.q,log:[]})});
+  const lg=[39,39,39,2,45],st={2:[1,1.2,1.3,1.5],45:[1.1,1.5]};
+  for(let m=0;m<230;m++){
+    const a=T[Math.floor(rnd()*12)];let b=T[Math.floor(rnd()*12)];if(a===b)continue;
+    const l=lg[Math.floor(rnd()*5)],sw=st[l]?st[l][Math.floor(rnd()*st[l].length)]:1;
+    const d=new Date(2026,8,1+m).toISOString().slice(0,10),gd=Math.round((rnd()-.5)*4);
+    [[a,b,gd],[b,a,-gd]].forEach(([me,op,g])=>{
+      const sq=P_.filter(p=>p.team==="Equipo "+(me.id+1));
+      sq.sort(()=>rnd()-.5).slice(0,11).forEach(p=>{
+        const mi=[90,90,90,75,60][Math.floor(rnd()*5)];
+        const r=Math.max(4,Math.min(10,6.6+p.sk+me.q+.2*g+(rnd()+rnd()+rnd()-1.5)*.8));
+        p.log.push({date:d,league_id:l,rating:+r.toFixed(1),minutes:mi,weights:[1,sw,+(1+op.q*.4).toFixed(3)]});
+      });});
+  }
+  return P_.map(({sk,q,...r})=>r);
+}
+
+function calc(){
+  const out=[];
+  for(const p of DATA){
+    let sc=0,mn=0,n=0,rs=0;const cum=[];
+    for(const g of p.log){
+      if(g.minutes<15)continue;
+      const w=(P.comp[g.league_id]??1)*Math.pow(g.weights[1],P.ks)*Math.pow(g.weights[2],P.kr);
+      sc+=(g.rating-P.base)*g.minutes/90*w;mn+=g.minutes;n++;rs+=g.rating;cum.push({d:g.date,v:sc,r:g.rating,l:g.league_id,a:(g.rating-P.base)*g.minutes/90*w});
+    }
+    if(mn>=P.minTot)out.push({...p,score:sc,minutes:mn,matches:n,avg:rs/n,cum});
+  }
+  return out.sort((a,b)=>b.score-a.score);
+}
+
+function controls(){
+  const ids=[...new Set(DATA.flatMap(p=>p.log.map(g=>g.league_id)))].sort((a,b)=>(DEF[b]||1)-(DEF[a]||1));
+  const sl=(k,lab,min,max,step,val)=>`<div class="sl"><label>${lab}<b id="v-${k}">${val}</b></label><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${val}"></div>`;
+  let h=sl("base","Rating base",5.5,7.5,.1,P.base)+sl("minTot","Minutos mínimos",0,2000,50,P.minTot)+sl("ks","Intensidad de la fase",0,2,.1,P.ks)+sl("kr","Intensidad del rival",0,2,.1,P.kr)+'<h2 style="margin-top:16px">Competiciones</h2>';
+  h+=ids.map(i=>sl("c"+i,NAMES[i]||"Liga "+i,0,2,.1,P.comp[i]??1)).join("");
+  document.getElementById("ctl").innerHTML=h;
+  document.querySelectorAll("#ctl input").forEach(el=>el.oninput=()=>{
+    const k=el.dataset.k,v=+el.value;document.getElementById("v-"+k).textContent=v;
+    if(k[0]==="c"&&k!=="comp")P.comp[+k.slice(1)]=v;else P[k]=v;render();});
+}
+
+function render(){
+  const R=calc(),top=R.slice(0,30),mx=Math.max(1,top[0]?.score||1);
+  document.getElementById("tb").innerHTML=top.map((p,i)=>`<tr class="r${sel===p.player_id?" sel":""}" data-id="${p.player_id}"><td class="pos">${i+1}</td><td>${p.name}</td><td>${p.team}</td><td>${p.matches}</td><td>${p.minutes}</td><td>${p.avg.toFixed(2)}</td><td><span class="bar" style="width:${Math.max(2,p.score/mx*70)}px"></span>${p.score.toFixed(1)}</td></tr>`).join("")||'<tr><td colspan="7">Sin jugadores con esos mínimos.</td></tr>';
+  document.querySelectorAll("tr.r").forEach(tr=>tr.onclick=()=>{sel=+tr.dataset.id;render()});
+  const p=R.find(x=>x.player_id===sel),d=document.getElementById("det");
+  if(!p){d.hidden=true;return}
+  d.hidden=false;
+  const c=p.cum,W=600,H=150,mxv=Math.max(...c.map(x=>x.v),1),mnv=Math.min(...c.map(x=>x.v),0);
+  const X=i=>10+i*(W-20)/Math.max(1,c.length-1),Y=v=>H-12-(v-mnv)/(mxv-mnv||1)*(H-24);
+  const pts=c.map((x,i)=>X(i)+","+Y(x.v)).join(" ");
+  d.innerHTML=`<h3>${p.name} <span class="sub">· ${p.team}</span></h3>
+  <div class="kp"><div><b>#${R.indexOf(p)+1}</b>puesto</div><div><b>${p.score.toFixed(1)}</b>puntos</div><div><b>${(p.score/(p.minutes/90)).toFixed(2)}</b>por 90'</div><div><b>${p.avg.toFixed(2)}</b>rating medio</div></div>
+  <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line x1="10" x2="${W-10}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--bd)"/><polyline points="${pts}" fill="none" stroke="var(--ac)" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>
+  <div class="sub">Puntos acumulados partido a partido</div>
+  <div class="ml">${c.slice(-10).reverse().map(x=>`<div><span>${x.d.slice(0,10)} · ${NAMES[x.l]||x.l}</span><span>rating ${x.r} → ${x.a>=0?"+":""}${x.a.toFixed(2)}</span></div>`).join("")}</div>`;
+}
+
+function load(data,label){DATA=data;sel=null;P=defaults();controls();render();if(label)document.getElementById("src").textContent=label}
+document.getElementById("rs").onclick=()=>{P=defaults();controls();render()};
+document.getElementById("f").onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  f.text().then(t=>{let j=JSON.parse(t);if(j&&j.ranking)j=j.ranking;if(!Array.isArray(j)||!j[0]?.log)throw 0;load(j,"Datos cargados de "+f.name)}).catch(()=>alert("El archivo no parece un ranking.json del backend."));
+};
+fetch("ranking.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
+  const when=j.generated_at?new Date(j.generated_at).toLocaleString("es-ES",{dateStyle:"long",timeStyle:"short"}):"";
+  load(j.ranking||j,"Actualizado: "+when)}).catch(()=>load(demo()));
+</script>
+</body>
+</html>
