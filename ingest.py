@@ -16,9 +16,12 @@ def ingest_fixtures(conn, api, competitions=None, recent_days=None):
             continue
         items = []
         for season in config.seasons_for(c):
-            if season > d_to.year:  # temporada futura: no hay nada que pedir
+            if season > d_to.year or season < config.WINDOW_START.year:  # fuera de la ventana: no pedir
                 continue
-            items += [(season, it) for it in api.fixtures(lid, season, d_from.isoformat(), d_to.isoformat())]
+            try:
+                items += [(season, it) for it in api.fixtures(lid, season, d_from.isoformat(), d_to.isoformat())]
+            except RuntimeError as e:  # p. ej. temporada no incluida en tu plan
+                print(f"AVISO {c['name']} {season}: {e}")
         for season, it in items:
             f, t, g = it["fixture"], it["teams"], it["goals"]
             conn.execute(
@@ -36,10 +39,14 @@ def ingest_fixtures(conn, api, competitions=None, recent_days=None):
     return n
 
 
-def ingest_players(conn, api, max_requests=90):
+def ingest_players(conn, api, max_requests=90, max_tier=None):
     rows = conn.execute(
-        "SELECT id FROM fixtures WHERE players_fetched=0 AND status IN ('FT','AET','PEN') ORDER BY date"
+        "SELECT id, league_id, date FROM fixtures WHERE players_fetched=0 AND status IN ('FT','AET','PEN')"
     ).fetchall()
+    tier = lambda r: config.PRIORITY.get(r["league_id"], config.PRIORITY_DEFAULT)
+    if max_tier:
+        rows = [r for r in rows if tier(r) <= max_tier]
+    rows.sort(key=lambda r: (tier(r), r["date"], r["id"]))  # primero lo más importante
     print(f"Pendientes: {len(rows)} partidos (máx. {max_requests} peticiones en esta pasada)")
     done = 0
     try:

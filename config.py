@@ -9,19 +9,20 @@ API_BASE = "https://v3.football.api-sports.io"
 DB_PATH = os.getenv("BALON_DB", "balon.db")
 
 # Ventana temporal que cuenta para el ranking.
+# Se puede cambiar sin editar el código: BALON_WINDOW_START=2023-08-01 BALON_WINDOW_END=2024-07-31
 # Para la edición 2026 (incluye el Mundial): date(2025, 8, 1) -> date(2026, 7, 31) y SEASON = 2025.
-WINDOW_START = date(2026, 8, 1)
-WINDOW_END = date(2027, 7, 31)
+WINDOW_START = date.fromisoformat(os.getenv("BALON_WINDOW_START", "2026-08-01"))
+WINDOW_END = date.fromisoformat(os.getenv("BALON_WINDOW_END", "2027-07-31"))
 SEASON = WINDOW_START.year  # parámetro "season" de API-Football para competiciones de clubes
 
 # id de liga en API-Football (verifícalos con GET /leagues).
-# season=None -> usa SEASON; si no, año fijo del torneo.
+# season=None -> usa SEASON; seasons=[...] -> años de cada edición del torneo.
 # weight = peso de la competición; neutral = sin ventaja de local en el Elo.
 COMPETITIONS = {
     # Selecciones
-    1:   dict(name="Mundial",             season=2026, weight=1.5, neutral=True),
-    4:   dict(name="Eurocopa",            season=2028, weight=1.3, neutral=True),
-    9:   dict(name="Copa América",        season=2028, weight=1.3, neutral=True),
+    1:   dict(name="Mundial",             seasons=[2026, 2030], weight=1.5, neutral=True),
+    4:   dict(name="Eurocopa",            seasons=[2024, 2028], weight=1.3, neutral=True),
+    9:   dict(name="Copa América",        seasons=[2024, 2028], weight=1.3, neutral=True),
     5:   dict(name="Nations League",      season=None, weight=0.8, neutral=False),
     # Europa de clubes
     2:   dict(name="Champions League",    season=None, weight=1.4, neutral=False),
@@ -47,11 +48,22 @@ COMPETITIONS = {
     66:  dict(name="Coupe de France",     season=None, weight=0.7, neutral=False),
 }
 
+# Orden de descarga de ratings (1 = primero). Lo no listado va en el nivel PRIORITY_DEFAULT.
+PRIORITY = {
+    1: 1, 4: 1, 9: 1,                                  # Mundial, Eurocopa, Copa América
+    2: 2, 39: 2, 140: 2, 135: 2, 78: 2, 61: 2,         # Champions y top-5
+    3: 3, 5: 3, 94: 3, 848: 3,                         # Europa League, Nations, Portugal, Conference
+}
+PRIORITY_DEFAULT = 4                                   # Argentina, Brasil, Arabia, MLS, copas nacionales
+
+
 def seasons_for(c):
     """Temporadas de API-Football a pedir. Las ligas de año natural cruzan dos años dentro de la ventana."""
     if c.get("calendar_year"):
         return sorted({WINDOW_START.year, WINDOW_END.year})
-    return [c["season"] or SEASON]
+    if c.get("seasons"):
+        return c["seasons"]
+    return [c.get("season") or SEASON]
 
 
 # Se busca en el texto de la ronda (minúsculas); gana la primera coincidencia.

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Uso:
   python main.py fixtures                 # descarga calendario/resultados de la ventana
-  python main.py players --max 90         # descarga ratings (1 petición por partido; reanudable)
+  python main.py players --max 90         # ratings por prioridad (1 petición/partido; reanudable)
+  python main.py players --max-tier 2     # solo Mundial/Euro/Copa América, Champions y top-5
   python main.py rank --top 30 --json ranking.json [--weights pesos.json]
   python main.py check                    # verifica IDs y si cada liga ofrece ratings por jugador
   python main.py demo                     # BD sintética para probar sin API key
@@ -19,6 +20,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["check", "fixtures", "players", "rank", "demo"])
     ap.add_argument("--max", type=int, default=90, help="máx. peticiones de ratings por ejecución")
+    ap.add_argument("--max-tier", type=int, default=None, help="players: solo niveles de prioridad <= N (1..4)")
     ap.add_argument("--top", type=int, default=30)
     ap.add_argument("--json", help="exporta el ranking completo (con detalle por partido)")
     ap.add_argument("--weights", help="JSON con pesos que sobreescriben los de config.py")
@@ -34,9 +36,13 @@ def main():
         api = ApiFootball()
         for lid, c in config.COMPETITIONS.items():
             for season in config.seasons_for(c):
-                if season > date.today().year:
+                if season > min(config.WINDOW_END.year, date.today().year) or season < config.WINDOW_START.year:
                     continue
-                res = api.leagues(lid, season)
+                try:
+                    res = api.leagues(lid, season)
+                except RuntimeError as e:
+                    print(f"[{lid}] {c['name']} {season}: {e}")
+                    continue
                 if not res:
                     print(f"[{lid}] {c['name']} {season}: NO existe esa temporada/ID")
                     continue
@@ -51,7 +57,7 @@ def main():
     elif a.cmd == "players":
         from api import ApiFootball
         from ingest import ingest_players
-        ingest_players(conn, ApiFootball(), a.max)
+        ingest_players(conn, ApiFootball(), a.max, a.max_tier)
     elif a.cmd == "demo":
         import demo
         demo.seed(conn)
